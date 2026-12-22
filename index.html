@@ -308,23 +308,41 @@ async function getJson(url){
   try{ const r = await fetch(url, {signal:AbortSignal.timeout(8000)}); return r.ok ? await r.json() : null }catch(e){ return null }
 }
 
-async function lookup(isbn){
-  const [g, o] = await Promise.all([
+// Perpusnas diambil lewat vercel.json (browser tidak bisa mengaksesnya langsung)
+async function perpusnas(isbn, ketikan){
+  const q = new URLSearchParams({draw:1, start:0, length:100, search:ketikan, filter_by:'all', jenis_media:'', by_penerbit:'', by_kota:'', 'order[0][column]':0, 'order[0][dir]':'asc', 'search[value]':'', 'search[regex]':false});
+  q.set('search', ketikan);
+  ['title','jenis_media','kepeng','nama_penerbit','isbn','tahun_terbit','tempat_terbit','link_buku','is_kdt_valid'].forEach((c,i) => {
+    for(const [k,v] of [['data',c],['name',''],['searchable',true],['orderable',true],['search][value',''],['search][regex',false]]) q.set(`columns[${i}][${k}]`, v);
+  });
+  try{
+    const r = await fetch('/perpusnas-search?' + q, {headers:{'X-Requested-With':'XMLHttpRequest'}, signal:AbortSignal.timeout(12000)});
+    if(!r.ok) return null;
+    const data = (await r.json()).data;
+    // Hasil pencarian bisa memuat buku lain, jadi ISBN harus sama persis
+    return {buku: data.find(d => cleanIsbn(d.code || d.isbn) === isbn || cleanIsbn(d.isbn) === isbn)};
+  }catch(e){ return null }
+}
+
+async function lookup(isbn, ketikan){
+  const [pn, g, o] = await Promise.all([
+    perpusnas(isbn, ketikan),
     getJson('https://www.googleapis.com/books/v1/volumes?q=isbn:' + isbn),
     getJson(`https://openlibrary.org/api/books?bibkeys=ISBN:${isbn}&jscmd=data&format=json`)
   ]);
   const v = g?.items?.[0]?.volumeInfo || {}, s = g?.items?.[0]?.saleInfo?.listPrice;
   const b = o?.['ISBN:' + isbn] || {};
   const names = a => (a||[]).map(x => x.name || x).join(', ');
-  const src = [g?.items && 'Google Books', b.title && 'Open Library'].filter(Boolean);
+  const n = pn?.buku || {};
+  const src = [pn?.buku && 'Perpusnas', g?.items && 'Google Books', b.title && 'Open Library'].filter(Boolean);
   return {
     src, cover: (v.imageLinks?.thumbnail || b.cover?.medium || '').replace('http:','https:'),
-    gagal: !g || !o,
+    gagal: [!pn && 'Perpusnas', !g && 'Google Books', !o && 'Open Library'].filter(Boolean).join(', '),
     book: {
-      judul: [v.title || b.title, v.subtitle || b.subtitle].filter(Boolean).join(': '), eksemplar:1, isbn,
-      tahun: (v.publishedDate || b.publish_date || '').match(/\d{4}/)?.[0] || '',
-      penerbit: v.publisher || names(b.publishers), ukuran: '', penulis: names(v.authors) || names(b.authors),
-      tempat: names(b.publish_places), halaman: v.pageCount || b.number_of_pages || '',
+      judul: n.title || [v.title || b.title, v.subtitle || b.subtitle].filter(Boolean).join(': '), eksemplar:1, isbn,
+      tahun: n.tahun_terbit || (v.publishedDate || b.publish_date || '').match(/\d{4}/)?.[0] || '',
+      penerbit: n.nama_penerbit || v.publisher || names(b.publishers), ukuran: n.ketebalan ? n.ketebalan + ' cm' : '', penulis: n.kepeng || names(v.authors) || names(b.authors),
+      tempat: n.tempat_terbit || names(b.publish_places), halaman: n.jml_hlm || v.pageCount || b.number_of_pages || '',
       harga: s ? `${s.currencyCode} ${s.amount}` : '', edisi: '', ilustrator: ''
     }
   };
@@ -355,9 +373,9 @@ $('#isbnForm').onsubmit = e => {
     if(!validIsbn(isbn)) throw new Error('Nomor ISBN tidak valid. Periksa lagi 10 atau 13 digitnya.');
     editing = null;
     $('#bookForm').classList.add('hidden');
-    const r = await lookup(isbn);
+    const r = await lookup(isbn, $('#isbn').value.trim());
     if(!r.src.length){
-      await Swal.fire('ISBN tidak ditemukan', r.gagal ? 'Sumber data sedang tidak bisa dihubungi. Silakan isi manual atau coba lagi.' : 'Silakan isi detail buku secara manual.', 'info');
+      await Swal.fire('ISBN tidak ditemukan', r.gagal ? 'Tidak bisa dihubungi: ' + r.gagal + '. Silakan isi manual atau coba lagi.' : 'Silakan isi detail buku secara manual.', 'info');
     }
     openForm(r.book, r.src.length ? 'Data dari ' + r.src.join(' & ') + '. Periksa dan lengkapi.' : 'Isi manual', r.cover);
   });
