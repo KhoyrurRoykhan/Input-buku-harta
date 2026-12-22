@@ -1,0 +1,502 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<!--
+CARA PASANG (sekali saja)
+1. Buka console.cloud.google.com, buat Project, lalu aktifkan "Google Sheets API".
+2. Menu "Google Auth Platform": isi Branding, Audience pilih External, tambahkan email semua petugas di "Test users".
+3. Menu "Clients" > Create client > Web application. Di "Authorized JavaScript origins" isi alamat website (contoh https://namasitus.netlify.app, tanpa / di akhir).
+4. Salin Client ID ke CLIENT_ID di bagian <script> bawah, isi ADMIN_EMAIL, lalu unggah file ini ke https://app.netlify.com/drop
+5. Buat Google Sheet, Share sebagai Editor ke email petugas. Admin login, tempel link Sheet, lalu kirim "link petugas".
+-->
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bank Buku Perpustakaan</title>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/tabulator-tables@6.3.1/dist/css/tabulator_simple.min.css" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/animate.css@4.1.1/animate.min.css" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://accounts.google.com/gsi/client" async></script>
+<script src="https://cdn.jsdelivr.net/npm/@phosphor-icons/web@2.1.1"></script>
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script src="https://cdn.jsdelivr.net/npm/tabulator-tables@6.3.1/dist/js/tabulator.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/countup.js@2.8.0/dist/countUp.umd.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<style>
+  body{font-family:'Plus Jakarta Sans',system-ui,sans-serif;background:radial-gradient(900px 500px at 90% -10%,#ccfbf1,transparent),radial-gradient(700px 500px at -10% 100%,#fef3c7,transparent),#f8fafc;min-height:100vh}
+  .card{background:#ffffffd9;backdrop-filter:blur(10px);border:1px solid #e2e8f0;border-radius:1.25rem;box-shadow:0 10px 30px -18px #0f766e66;padding:1.25rem}
+  .inp{width:100%;border:1px solid #cbd5e1;border-radius:.75rem;padding:.65rem .85rem;background:#fff;outline:none}
+  .inp:focus{border-color:#0d9488;box-shadow:0 0 0 3px #99f6e4}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:.45rem;border-radius:.75rem;padding:.65rem 1.1rem;font-weight:700;transition:.2s}
+  .btn:hover{transform:translateY(-1px)} .btn:disabled{opacity:.5;pointer-events:none}
+  .pri{background:linear-gradient(135deg,#0f766e,#14b8a6);color:#fff} .sec{background:#fff;border:1px solid #cbd5e1}
+  .nav.on{background:#0f766e;color:#fff}
+  .tabulator{border-radius:.75rem;font-size:.85rem}
+</style>
+</head>
+<body class="text-slate-800">
+
+<!-- MASUK -->
+<section id="gate" class="min-h-screen grid place-items-center p-4">
+  <form id="gateForm" class="card w-full max-w-sm space-y-3 animate__animated animate__fadeInUp">
+    <div class="text-center">
+      <i class="ph-duotone ph-books text-6xl text-teal-600"></i>
+      <h1 class="text-2xl font-extrabold">Bank Buku</h1>
+      <p class="text-sm text-slate-500">Pendataan buku perpustakaan berbasis ISBN</p>
+    </div>
+    <input id="gCid" class="inp" placeholder="OAuth Client ID">
+    <input id="gSheet" class="inp" type="url" placeholder="Link Google Sheet (admin)">
+    <button class="btn pri w-full"><i class="ph-bold ph-google-logo"></i> Masuk dengan Google</button>
+  </form>
+</section>
+
+<div id="app" class="hidden max-w-6xl mx-auto p-4 pb-16">
+  <header class="flex flex-wrap items-center gap-3 mb-5">
+    <div class="flex items-center gap-2 mr-auto">
+      <i class="ph-duotone ph-books text-4xl text-teal-600"></i>
+      <div><div class="font-extrabold text-lg leading-tight">Bank Buku</div><div id="status" class="text-xs text-slate-500">Belum dimuat</div></div>
+    </div>
+    <nav class="flex flex-wrap gap-1 card !p-1">
+      <button class="btn nav" data-page="dash"><i class="ph ph-squares-four"></i>Dashboard</button>
+      <button class="btn nav" data-page="add"><i class="ph ph-plus-circle"></i>Tambah</button>
+      <button class="btn nav" data-page="bank"><i class="ph ph-table"></i>Bank Buku</button>
+      <button class="btn nav" data-page="admin"><i class="ph ph-gear"></i>Admin</button>
+    </nav>
+    <button id="logout" class="btn sec" title="Keluar"><i class="ph ph-sign-out"></i></button>
+  </header>
+
+  <main>
+    <section data-view="dash" class="space-y-4">
+      <div class="grid sm:grid-cols-3 gap-4">
+        <div class="card"><i class="ph-duotone ph-book-open text-3xl text-teal-600"></i><div class="text-4xl font-extrabold" id="sJudul">0</div><div class="text-slate-500">Total judul</div></div>
+        <div class="card"><i class="ph-duotone ph-stack text-3xl text-amber-500"></i><div class="text-4xl font-extrabold" id="sEks">0</div><div class="text-slate-500">Total eksemplar</div></div>
+        <div class="card"><i class="ph-duotone ph-database text-3xl text-indigo-500"></i><div class="text-4xl font-extrabold" id="sData">0</div><div class="text-slate-500">Data di Bank Buku</div></div>
+      </div>
+      <div class="flex gap-3 flex-wrap">
+        <button class="btn pri" data-page="add"><i class="ph-bold ph-plus"></i> Tambah Buku</button>
+        <button class="btn sec" data-page="bank"><i class="ph-bold ph-table"></i> Lihat Bank Buku</button>
+      </div>
+      <div class="grid md:grid-cols-2 gap-4">
+        <div class="card"><h2 class="font-bold mb-2">Eksemplar per penerbit</h2><div class="h-64"><canvas id="chart"></canvas></div></div>
+        <div class="card"><h2 class="font-bold mb-2">Terakhir diperbarui</h2><ul id="recent" class="divide-y text-sm"></ul></div>
+      </div>
+    </section>
+
+    <section data-view="add" class="space-y-4">
+      <div class="card">
+        <label class="font-bold">Nomor ISBN</label>
+        <form id="isbnForm" class="flex flex-wrap gap-2 mt-2">
+          <input id="isbn" class="inp flex-1 min-w-[220px] text-lg tracking-wider" inputmode="numeric" placeholder="978…">
+          <button id="cari" class="btn pri"><i class="ph-bold ph-magnifying-glass"></i> Cari Buku</button>
+          <button type="button" id="scan" class="btn sec"><i class="ph-bold ph-barcode"></i> Scan</button>
+          <button type="button" id="manual" class="btn sec"><i class="ph-bold ph-pencil-simple"></i> Manual</button>
+        </form>
+        <div id="reader" class="mt-3 max-w-md"></div>
+      </div>
+      <form id="bookForm" class="card hidden animate__animated animate__fadeIn">
+        <div class="flex gap-4 items-start mb-4">
+          <img id="cover" class="w-20 rounded-lg shadow hidden" alt="Sampul">
+          <div><h2 class="font-bold text-lg">Review Detail Buku</h2><p id="sumber" class="text-sm text-slate-500"></p></div>
+        </div>
+        <div id="fields" class="grid sm:grid-cols-2 gap-3"></div>
+        <div class="flex gap-2 mt-4">
+          <button id="simpan" class="btn pri"><i class="ph-bold ph-floppy-disk"></i> Simpan ke Bank Buku</button>
+          <button type="button" id="batal" class="btn sec">Batal</button>
+        </div>
+      </form>
+    </section>
+
+    <section data-view="bank" class="card space-y-3">
+      <div class="flex flex-wrap gap-2">
+        <input id="q" class="inp flex-1 min-w-[200px]" placeholder="Cari judul atau ISBN…">
+        <button id="refresh" class="btn sec"><i class="ph-bold ph-arrows-clockwise"></i> Muat ulang</button>
+        <button id="export" class="btn pri"><i class="ph-bold ph-microsoft-excel-logo"></i> Export Excel</button>
+        <button class="btn sec" data-page="add"><i class="ph-bold ph-plus"></i> Tambah</button>
+      </div>
+      <div id="table"></div>
+    </section>
+
+    <section data-view="admin" class="space-y-4">
+      <form id="sheetForm" class="card space-y-3">
+        <h2 class="font-bold">Database Google Sheet</h2>
+        <p id="who" class="text-sm text-slate-500"></p>
+        <input id="sheetUrl" class="inp" type="url" required placeholder="https://docs.google.com/spreadsheets/d/…">
+        <div class="flex flex-wrap gap-2">
+          <button class="btn pri"><i class="ph-bold ph-link"></i> Hubungkan Sheet</button>
+          <button type="button" id="share" class="btn sec"><i class="ph-bold ph-share-network"></i> Salin link petugas</button>
+        </div>
+      </form>
+    </section>
+  </main>
+</div>
+
+<script>
+// ===== PENGATURAN =====
+const CLIENT_ID = '';    // OAuth Client ID
+const ADMIN_EMAIL = '';  // email Google admin
+const SHEET_URL = '';    // opsional: link Sheet bawaan
+
+const $ = s => document.querySelector(s);
+const FIELDS = [['judul','Judul Buku'],['eksemplar','Eksemplar'],['isbn','ISBN'],['tahun','Tahun Terbit'],['penerbit','Penerbit'],['ukuran','Ukuran Buku'],['penulis','Penulis/Penyusun'],['tempat','Tempat Terbit'],['halaman','Jumlah Halaman'],['harga','Harga'],['edisi','Edisi'],['ilustrator','Illustrator/Editor']];
+const store = {
+  get(k){ try{ return localStorage.getItem(k) || '' }catch(e){ return '' } },
+  set(k,v){ try{ v ? localStorage.setItem(k,v) : localStorage.removeItem(k) }catch(e){} }
+};
+const params = new URLSearchParams(location.search);
+let clientId = CLIENT_ID || params.get('cid') || store.get('cid');
+let sheetUrl = params.get('sheet') || store.get('sheet') || SHEET_URL;
+let token = '', expires = 0, email = '', books = [], table, chart, scanner, editing = null;
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const cleanIsbn = s => String(s).replace(/[^0-9Xx]/g,'').toUpperCase();
+const toast = (title, icon='success') => Swal.fire({toast:true,position:'top-end',timer:2500,showConfirmButton:false,icon,title});
+const fail = e => Swal.fire('Gagal', esc(e.message), 'error');
+
+function validIsbn(s){
+  if(/^\d{13}$/.test(s)) return [...s].reduce((a,c,i)=>a+c*(i%2?3:1),0)%10===0;
+  if(/^\d{9}[\dX]$/.test(s)) return [...s].reduce((a,c,i)=>a+(c==='X'?10:+c)*(10-i),0)%11===0;
+  return false;
+}
+
+/* ---------- Google: login & Sheets API ---------- */
+const TAB = 'Bank Buku';
+const isAdmin = () => !ADMIN_EMAIL || email.toLowerCase() === ADMIN_EMAIL.toLowerCase();
+const sheetId = url => String(url).match(/^https:\/\/docs\.google\.com\/spreadsheets\/d\/([\w-]+)/)?.[1];
+
+function ensureToken(){
+  if(token && Date.now() < expires) return Promise.resolve();
+  return new Promise((ok, no) => {
+    if(!window.google?.accounts) return no(new Error('Layanan login Google belum termuat. Coba lagi.'));
+    google.accounts.oauth2.initTokenClient({
+      client_id: clientId,
+      scope: 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/userinfo.email',
+      callback: r => {
+        if(r.error) return no(new Error('Login Google dibatalkan.'));
+        if(!google.accounts.oauth2.hasGrantedAllScopes(r, 'https://www.googleapis.com/auth/spreadsheets')) return no(new Error('Centang izin akses Google Sheets saat login.'));
+        token = r.access_token; expires = Date.now() + (r.expires_in - 60) * 1000; ok();
+      },
+      error_callback: () => no(new Error('Jendela login tertutup atau diblokir browser.'))
+    }).requestAccessToken({prompt:''});
+  });
+}
+
+async function gapi(url, method='GET', body){
+  await ensureToken();
+  const r = await fetch(url, {method, headers:{Authorization:'Bearer ' + token, 'Content-Type':'application/json'}, body: body && JSON.stringify(body)});
+  if(r.ok) return r.json();
+  if(r.status === 401) token = '';
+  const msg = {401:'Sesi habis. Ulangi sekali lagi.', 403:'Akses ditolak. Pastikan Sheet sudah di-share sebagai Editor ke ' + email + ' dan Google Sheets API aktif.', 404:'Sheet tidak ditemukan. Periksa link-nya.'}[r.status];
+  throw new Error(msg || 'Google Sheets error ' + r.status);
+}
+
+function base(){
+  const id = sheetId(sheetUrl);
+  if(!id) throw new Error('Link Google Sheet belum diisi admin.');
+  return 'https://sheets.googleapis.com/v4/spreadsheets/' + id;
+}
+const range = a => `${base()}/values/${encodeURIComponent(`'${TAB}'!${a}`)}`;
+const headers = () => ['No.', ...FIELDS.map(f=>f[1]), 'ID', 'Diperbarui'];
+
+// Buat tab "Bank Buku" dan judul kolom bila belum ada
+async function prepare(){
+  const meta = await gapi(base() + '?fields=properties.title,sheets.properties');
+  if(!meta.sheets.some(x => x.properties.title === TAB))
+    await gapi(base() + ':batchUpdate', 'POST', {requests:[{addSheet:{properties:{title:TAB, gridProperties:{frozenRowCount:1}}}}]});
+  const h = (await gapi(range('A1:O1'))).values?.[0];
+  if(!h) await gapi(range('A1:O1') + '?valueInputOption=RAW', 'PUT', {values:[headers()]});
+  else if(h[1] !== 'Judul Buku' || h[13] !== 'ID') throw new Error('Tab "Bank Buku" berisi format lain. Ganti nama tab itu dulu.');
+  return meta.properties.title;
+}
+
+async function readRows(){
+  const v = (await gapi(range('A2:O'))).values || [];
+  return v.map((r,i) => {
+    const b = {row:i+2, id:r[13] || '', diperbarui:r[14] || ''};
+    FIELDS.forEach(([f],j) => b[f] = String(r[j+1] ?? ''));
+    b.eksemplar = Number(b.eksemplar) || 0;
+    return b;
+  }).filter(b => b.id || b.judul);
+}
+
+function toRow(no, book, id){
+  const eks = Math.floor(Number(book.eksemplar));
+  if(!String(book.judul || '').trim()) throw new Error('Judul buku wajib diisi.');
+  if(!(eks >= 1)) throw new Error('Eksemplar minimal 1.');
+  // valueInputOption=RAW: teks tidak pernah dibaca sebagai rumus
+  return [no, ...FIELDS.map(([f]) => f==='eksemplar' ? eks : String(book[f] ?? '').trim()), id, new Date().toISOString()];
+}
+const writeRow = (n, values) => gapi(range(`A${n}:O${n}`) + '?valueInputOption=RAW', 'PUT', {values:[values]});
+
+// Selalu baca ulang Sheet sebelum menulis, agar input device lain ikut terbaca
+async function call(action, {book, mode, id, diperbarui} = {}){
+  const rows = await readRows();
+  if(action === 'list') return {books:rows};
+  if(action === 'add'){
+    const isbn = cleanIsbn(book.isbn || '');
+    const ada = isbn && rows.find(b => cleanIsbn(b.isbn) === isbn);
+    if(ada && mode !== 'baru'){
+      if(mode !== 'gabung') return {duplicate:ada};
+      await writeRow(ada.row, toRow(ada.row-1, {...ada, eksemplar: ada.eksemplar + Math.max(1, Math.floor(Number(book.eksemplar)) || 1)}, ada.id));
+    } else {
+      await gapi(range('A1:O1') + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', 'POST', {values:[toRow(rows.length+1, book, crypto.randomUUID())]});
+    }
+    return {};
+  }
+  const lama = rows.find(b => b.id === id);
+  if(!lama) throw new Error('Data tidak ditemukan. Mungkin sudah dihapus dari device lain.');
+  if(action === 'update'){
+    if(diperbarui !== lama.diperbarui) throw new Error('Data ini baru saja diubah dari device lain. Muat ulang lalu coba lagi.');
+    await writeRow(lama.row, toRow(lama.row-1, book, id));
+  }
+  if(action === 'remove'){
+    const meta = await gapi(base() + '?fields=sheets.properties');
+    const sheet = meta.sheets.find(x => x.properties.title === TAB).properties.sheetId;
+    await gapi(base() + ':batchUpdate', 'POST', {requests:[{deleteDimension:{range:{sheetId:sheet, dimension:'ROWS', startIndex:lama.row-1, endIndex:lama.row}}}]});
+    if(rows.length > 1) await gapi(range(`A2:A${rows.length}`) + '?valueInputOption=RAW', 'PUT', {values:Array.from({length:rows.length-1}, (_,i)=>[i+1])});
+  }
+  return {};
+}
+
+async function busy(btn, fn){
+  btn.disabled = true;
+  const html = btn.innerHTML;
+  btn.innerHTML = '<i class="ph-bold ph-spinner animate-spin"></i> Memproses…';
+  try{ await ensureToken(); await fn() }catch(e){ fail(e) }
+  finally{ btn.disabled = false; btn.innerHTML = html }
+}
+
+function show(page){
+  stopScan();
+  document.querySelectorAll('[data-view]').forEach(v => v.classList.toggle('hidden', v.dataset.view !== page));
+  document.querySelectorAll('.nav').forEach(b => b.classList.toggle('on', b.dataset.page === page));
+  if(page==='bank' && table) table.redraw(true);
+  if(page==='add') $('#isbn').focus();
+}
+
+async function load(){
+  if(!sheetId(sheetUrl)) return;
+  books = (await call('list')).books;
+  $('#status').textContent = 'Tersinkron ' + new Date().toLocaleTimeString('id-ID');
+  render();
+}
+
+function count(id, n){
+  const c = new countUp.CountUp(id, n, {duration:1, separator:'.'});
+  c.error ? document.getElementById(id).textContent = n : c.start();
+}
+
+function render(){
+  count('sJudul', new Set(books.map(b => cleanIsbn(b.isbn) || b.judul.toLowerCase())).size);
+  count('sEks', books.reduce((a,b)=>a+b.eksemplar,0));
+  count('sData', books.length);
+  table.setData(books);
+  const per = {};
+  books.forEach(b => { const k = b.penerbit || 'Tanpa penerbit'; per[k] = (per[k]||0) + b.eksemplar });
+  const top = Object.entries(per).sort((a,b)=>b[1]-a[1]).slice(0,6);
+  chart?.destroy();
+  chart = new Chart($('#chart'), {type:'bar', data:{labels:top.map(x=>x[0]), datasets:[{data:top.map(x=>x[1]), backgroundColor:'#14b8a6', borderRadius:8}]},
+    options:{indexAxis:'y', maintainAspectRatio:false, plugins:{legend:{display:false}}, scales:{x:{ticks:{precision:0}}}}});
+  $('#recent').innerHTML = [...books].sort((a,b)=>b.diperbarui.localeCompare(a.diperbarui)).slice(0,6)
+    .map(b=>`<li class="py-2 flex justify-between gap-3"><span>${esc(b.judul)}</span><b>${b.eksemplar} eks</b></li>`).join('') || '<li class="py-2 text-slate-400">Belum ada buku</li>';
+}
+
+/* ---------- pencarian ISBN ---------- */
+async function getJson(url){
+  try{ const r = await fetch(url, {signal:AbortSignal.timeout(8000)}); return r.ok ? await r.json() : null }catch(e){ return null }
+}
+
+async function lookup(isbn){
+  const [g, o] = await Promise.all([
+    getJson('https://www.googleapis.com/books/v1/volumes?q=isbn:' + isbn),
+    getJson(`https://openlibrary.org/api/books?bibkeys=ISBN:${isbn}&jscmd=data&format=json`)
+  ]);
+  const v = g?.items?.[0]?.volumeInfo || {}, s = g?.items?.[0]?.saleInfo?.listPrice;
+  const b = o?.['ISBN:' + isbn] || {};
+  const names = a => (a||[]).map(x => x.name || x).join(', ');
+  const src = [g?.items && 'Google Books', b.title && 'Open Library'].filter(Boolean);
+  return {
+    src, cover: (v.imageLinks?.thumbnail || b.cover?.medium || '').replace('http:','https:'),
+    gagal: !g || !o,
+    book: {
+      judul: [v.title || b.title, v.subtitle || b.subtitle].filter(Boolean).join(': '), eksemplar:1, isbn,
+      tahun: (v.publishedDate || b.publish_date || '').match(/\d{4}/)?.[0] || '',
+      penerbit: v.publisher || names(b.publishers), ukuran: '', penulis: names(v.authors) || names(b.authors),
+      tempat: names(b.publish_places), halaman: v.pageCount || b.number_of_pages || '',
+      harga: s ? `${s.currencyCode} ${s.amount}` : '', edisi: '', ilustrator: ''
+    }
+  };
+}
+
+function openForm(book, info, cover){
+  $('#fields').innerHTML = FIELDS.map(([k,l]) => `<label class="text-sm font-semibold ${k==='judul'?'sm:col-span-2':''}">${l}
+    <input name="${k}" class="inp mt-1 font-normal" value="${esc(book[k])}" ${k==='judul'?'required':''} ${k==='eksemplar'?'type="number" min="1" step="1" required':''}></label>`).join('');
+  $('#sumber').textContent = info;
+  $('#cover').src = cover || ''; $('#cover').classList.toggle('hidden', !cover);
+  $('#bookForm').classList.remove('hidden');
+  $('#bookForm').elements.eksemplar.select();
+  store.set('draft', JSON.stringify(book));
+}
+
+function closeForm(){
+  $('#bookForm').classList.add('hidden'); editing = null; store.set('draft','');
+  $('#isbn').value = ''; $('#isbn').focus();
+}
+
+const formData = () => Object.fromEntries(new FormData($('#bookForm')));
+$('#bookForm').oninput = () => { if(!editing) store.set('draft', JSON.stringify(formData())) };
+
+$('#isbnForm').onsubmit = e => {
+  e.preventDefault();
+  const isbn = cleanIsbn($('#isbn').value);
+  busy($('#cari'), async () => {
+    if(!validIsbn(isbn)) throw new Error('Nomor ISBN tidak valid. Periksa lagi 10 atau 13 digitnya.');
+    editing = null;
+    $('#bookForm').classList.add('hidden');
+    const r = await lookup(isbn);
+    if(!r.src.length){
+      await Swal.fire('ISBN tidak ditemukan', r.gagal ? 'Sumber data sedang tidak bisa dihubungi. Silakan isi manual atau coba lagi.' : 'Silakan isi detail buku secara manual.', 'info');
+    }
+    openForm(r.book, r.src.length ? 'Data dari ' + r.src.join(' & ') + '. Periksa dan lengkapi.' : 'Isi manual', r.cover);
+  });
+};
+
+$('#manual').onclick = () => { editing = null; openForm({eksemplar:1, isbn:cleanIsbn($('#isbn').value)}, 'Isi manual') };
+$('#batal').onclick = closeForm;
+
+$('#bookForm').onsubmit = e => {
+  e.preventDefault();
+  const book = formData();
+  busy($('#simpan'), async () => {
+    if(editing){
+      await call('update', {id:editing.id, diperbarui:editing.diperbarui, book});
+      closeForm(); toast('Data diperbarui'); await load(); return show('bank');
+    }
+    const ok = await Swal.fire({title:'Masukkan ke Bank Buku?', html:`<b>${esc(book.judul)}</b><br>ISBN: ${esc(book.isbn||'-')}<br>Pastikan detail sudah benar.`, icon:'question', showCancelButton:true, confirmButtonText:'Ya, Simpan Buku', cancelButtonText:'Tidak, Batal', confirmButtonColor:'#0f766e'});
+    if(!ok.isConfirmed) return;
+    let r = await call('add', {book});
+    if(r.duplicate){
+      const d = await Swal.fire({title:'ISBN sudah terdata', html:`<b>${esc(r.duplicate.judul)}</b> (${r.duplicate.eksemplar} eksemplar)`, icon:'warning', showDenyButton:true, showCancelButton:true, confirmButtonText:'Tambah eksemplar', denyButtonText:'Buat entri baru', cancelButtonText:'Batal', confirmButtonColor:'#0f766e'});
+      if(d.isDismissed) return;
+      r = await call('add', {book, mode: d.isConfirmed ? 'gabung' : 'baru'});
+    }
+    closeForm(); toast('Buku tersimpan');
+    confetti({particleCount:90, spread:70, origin:{y:.7}});
+    await load();
+  });
+};
+
+/* ---------- scan kamera ---------- */
+function stopScan(){
+  if(!scanner) return;
+  const s = scanner; scanner = null;
+  s.stop().then(()=>s.clear()).catch(()=>{});
+}
+$('#scan').onclick = async () => {
+  if(scanner) return stopScan();
+  const s = new Html5Qrcode('reader', {formatsToSupport:[Html5QrcodeSupportedFormats.EAN_13]});
+  try{
+    await s.start({facingMode:'environment'}, {fps:10, qrbox:{width:260,height:130}}, text => {
+      if(!/^97[89]/.test(text) || !scanner) return;
+      stopScan(); $('#isbn').value = text; $('#isbnForm').requestSubmit();
+    });
+    scanner = s;
+  }catch(e){ fail(new Error('Kamera tidak bisa dibuka. Izinkan akses kamera dan buka lewat https.')) }
+};
+
+/* ---------- tabel & export ---------- */
+function initTable(){
+  table = new Tabulator('#table', {
+    layout:'fitDataStretch', pagination:true, paginationSize:15, placeholder:'Belum ada data',
+    columns:[
+      {title:'No.', formatter:'rownum', headerSort:false},
+      ...FIELDS.map(([field,title]) => ({title, field, formatter:'plaintext', maxWidth:300, sorter: field==='eksemplar'?'number':'string'})),
+      {title:'Aksi', headerSort:false, formatter:()=>'<button data-a="edit" title="Edit" class="p-1 text-teal-700"><i class="ph-bold ph-pencil-simple"></i></button> <button data-a="del" title="Hapus" class="p-1 text-rose-600"><i class="ph-bold ph-trash"></i></button>',
+        cellClick: async (e, cell) => {
+          const a = e.target.closest('[data-a]')?.dataset.a, b = cell.getRow().getData();
+          if(a==='edit'){ show('add'); editing = b; openForm(b, 'Mengedit data tersimpan'); store.set('draft','') }
+          if(a==='del'){
+            const ok = await Swal.fire({title:'Hapus buku?', text:b.judul, icon:'warning', showCancelButton:true, confirmButtonText:'Hapus', cancelButtonText:'Batal', confirmButtonColor:'#e11d48'});
+            if(ok.isConfirmed) try{ await call('remove', {id:b.id}); toast('Dihapus'); await load() }catch(err){ fail(err) }
+          }
+        }}
+    ]
+  });
+}
+$('#q').oninput = e => {
+  const q = e.target.value.toLowerCase().trim(), n = cleanIsbn(q);
+  table.setFilter(d => d.judul.toLowerCase().includes(q) || (n && cleanIsbn(d.isbn).includes(n)));
+};
+$('#refresh').onclick = e => busy(e.currentTarget, load);
+$('#export').onclick = e => busy(e.currentTarget, async () => {
+  await load();
+  const rows = [['No.', ...FIELDS.map(f=>f[1])], ...books.map((b,i)=>[i+1, ...FIELDS.map(f=>b[f[0]])])];
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws['!cols'] = [{wch:5},{wch:45},{wch:11},{wch:16},{wch:12},{wch:24},{wch:14},{wch:28},{wch:16},{wch:15},{wch:14},{wch:10},{wch:24}];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Bank Buku');
+  XLSX.writeFile(wb, `Bank-Buku-${new Date().toLocaleDateString('sv-SE')}.xlsx`);
+});
+
+/* ---------- masuk & admin ---------- */
+function enter(){
+  $('#gate').classList.add('hidden'); $('#app').classList.remove('hidden');
+  document.querySelector('.nav[data-page=admin]').classList.toggle('hidden', !isAdmin());
+  $('#who').textContent = 'Masuk sebagai ' + email;
+  $('#sheetUrl').value = sheetUrl;
+  const start = () => prepareAndLoad().catch(fail);
+  if(!table){ initTable(); table.on('tableBuilt', start) } else start();
+  show(sheetId(sheetUrl) ? 'dash' : 'admin');
+  const d = store.get('draft');
+  if(d && sheetId(sheetUrl)) try{ openForm(JSON.parse(d), 'Draf yang belum disimpan') }catch(e){}
+}
+async function prepareAndLoad(){
+  if(!sheetId(sheetUrl)) return;
+  await prepare(); await load();
+}
+$('#gCid').value = clientId; $('#gSheet').value = sheetUrl;
+if(CLIENT_ID) $('#gCid').classList.add('hidden');
+if(sheetId(sheetUrl)) $('#gSheet').classList.add('hidden');
+$('#gateForm').onsubmit = e => {
+  e.preventDefault();
+  clientId = CLIENT_ID || $('#gCid').value.trim();
+  if(!clientId) return fail(new Error('Isi OAuth Client ID. Lihat cara pasang di bagian atas file index.html.'));
+  sheetUrl = $('#gSheet').value.trim() || sheetUrl;
+  busy($('#gateForm button'), async () => {
+    email = (await gapi('https://www.googleapis.com/oauth2/v3/userinfo')).email || '';
+    if(!sheetId(sheetUrl) && !isAdmin()) throw new Error('Belum ada link Sheet. Minta "link petugas" ke admin.');
+    store.set('cid', clientId); store.set('sheet', sheetUrl);
+    enter();
+  });
+};
+$('#logout').onclick = () => {
+  store.set('draft','');
+  if(token) google.accounts.oauth2.revoke(token, () => location.reload()); else location.reload();
+};
+document.querySelectorAll('[data-page]').forEach(b => b.onclick = () => {
+  const p = b.dataset.page;
+  if(p!=='admin' && !sheetId(sheetUrl)) return toast('Hubungkan Sheet dulu', 'info');
+  if(p==='add' && editing) closeForm();
+  show(p);
+});
+$('#sheetForm').onsubmit = e => {
+  e.preventDefault();
+  busy(e.target.querySelector('button'), async () => {
+    const lama = sheetUrl;
+    sheetUrl = $('#sheetUrl').value.trim();
+    try{
+      const nama = await prepare();
+      store.set('sheet', sheetUrl); await load(); toast('Terhubung: ' + esc(nama));
+    }catch(err){ sheetUrl = lama; throw err }
+  });
+};
+$('#share').onclick = () => {
+  if(!sheetId(sheetUrl)) return toast('Hubungkan Sheet dulu', 'info');
+  const link = location.origin + location.pathname + '?' + new URLSearchParams({cid:clientId, sheet:sheetUrl});
+  navigator.clipboard.writeText(link).then(()=>toast('Link disalin')).catch(()=>Swal.fire('Link petugas', esc(link), 'info'));
+};
+</script>
+</body>
+</html>
